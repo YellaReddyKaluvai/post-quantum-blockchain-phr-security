@@ -61,4 +61,8 @@ def seed_admin():
                 print(f"so this password was generated. It is shown only once: {password}")
 
 if __name__ == "__main__":
-    seed_admin()
+    if os.getenv("MONGODB_URI"):
+        from seed_mongodb import bootstrap
+        bootstrap()
+    else:
+        seed_admin()

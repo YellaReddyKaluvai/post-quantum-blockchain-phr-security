@@ -417,8 +417,13 @@ def evaluate_global_model(cur, parameters: dict[str, Any]) -> dict[str, Any]:
 
     A check without local data to run on passes, and says so.
     """
+    return evaluate_parameters(parameters, aisec.extract_windows(cur, hours=24 * 7),
+                               load_labels(cur) if parameters.get("classifier") else [])
+
+
+def evaluate_parameters(parameters, windows, examples):
+    """Apply the same adoption criteria to observations from either storage engine."""
     evaluation: dict[str, Any] = {"adopt": True, "reasons": []}
-    windows = aisec.extract_windows(cur, hours=24 * 7)
     local = aisec.fit_role_baselines(windows)
     min_peers = max(1, int(os.getenv("RISK_MIN_PEERS", "3") or 3))
     scored = high_global = high_local = 0
@@ -446,7 +451,6 @@ def evaluate_global_model(cur, parameters: dict[str, Any]) -> dict[str, Any]:
 
     clf_params = parameters.get("classifier")
     if clf_params:
-        examples = load_labels(cur)
         has_both = 0 < sum(y for _, y in examples) < len(examples)
         if len(examples) >= 4 and has_both:
             global_fit = fl.evaluate(fl.Classifier.from_parameters(clf_params), examples)

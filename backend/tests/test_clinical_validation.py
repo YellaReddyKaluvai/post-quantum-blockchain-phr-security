@@ -105,25 +105,27 @@ def test_unknown_administration_outcome_is_rejected():
 # ─── Appointments ────────────────────────────────────────────────────────────
 
 def test_appointment_cannot_be_booked_in_the_past():
-    from datetime import date, timedelta
+    from datetime import datetime, timedelta
+    from app.appointments import clinic_zone
     with pytest.raises(ValidationError):
         CreateAppointmentRequest(
             doctor_id="00000000-0000-0000-0000-000000000000",
             department="Cardiology",
-            appointment_date=date.today() - timedelta(days=1),
+            appointment_date=datetime.now(clinic_zone()).date() - timedelta(days=1),
             appointment_time="10:00",
         )
 
 
 def test_appointment_today_is_allowed():
-    from datetime import date
+    from datetime import datetime
+    from app.appointments import clinic_zone
     booking = CreateAppointmentRequest(
         doctor_id="00000000-0000-0000-0000-000000000000",
         department="Cardiology",
-        appointment_date=date.today(),
+        appointment_date=datetime.now(clinic_zone()).date(),
         appointment_time="10:00",
     )
-    assert booking.appointment_date == date.today()
+    assert booking.appointment_date == datetime.now(clinic_zone()).date()
 
 
 # ─── Emergency access ────────────────────────────────────────────────────────

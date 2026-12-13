@@ -34,3 +34,6 @@ backend/test_db.py
 lab-data/
 demo-runs/
 quantumcare-demo-private/
+
+backend/private-demo-credentials/
+private-demo-credentials/

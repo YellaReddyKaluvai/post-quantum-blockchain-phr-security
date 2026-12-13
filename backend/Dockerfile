@@ -51,4 +51,4 @@ assert pqc_available(), 'liboqs missing %s / %s' % (ML_KEM_ALG, ML_DSA_ALG); \
 print('PQC available:', ML_KEM_ALG, ML_DSA_ALG)"
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "if [ -n \"$MONGODB_URI\" ]; then python seed_admin.py || exit 1; fi; exec uvicorn app.main:app --host 0.0.0.0 --port \"${PORT:-8000}\""]

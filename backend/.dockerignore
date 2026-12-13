@@ -10,3 +10,5 @@ __pycache__/
 test_db.py
 .secret_key
 .ledger_key
+
+private-demo-credentials/

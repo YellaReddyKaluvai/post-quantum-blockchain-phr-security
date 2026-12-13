@@ -148,7 +148,26 @@ def _start_background_analysis() -> None:
 
 @app.get("/api/health")
 def health_check():
+    """Process liveness only. Use /api/ready to check the database dependency."""
     return {"status": "ok"}
+
+
+@app.get("/api/ready")
+def readiness_check():
+    """Report whether the API can currently obtain a PostgreSQL connection.
+
+    Keep connection details out of the public response. A liveness response
+    alone can be green while every authenticated workflow fails.
+    """
+    try:
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+                cur.fetchone()
+    except Exception:
+        logger.exception("Readiness check failed: database unavailable")
+        raise HTTPException(status_code=503, detail="Database unavailable") from None
+    return {"status": "ready"}
 
 
 @app.post("/api/auth/step-up")
@@ -6697,3 +6716,9 @@ from app.security import ColumnIntegrityError
 def column_integrity_error(request: Request, exc: ColumnIntegrityError):
     logger.error("Encrypted column integrity failure in %s", request.url.path)
     return JSONResponse(status_code=409, content={"detail": "Stored encrypted data failed integrity checks. Access was withheld."})
+
+
+# Existing Render services import this entry point. No SQL startup hooks run
+# on the MongoDB application.
+if os.getenv("MONGODB_URI"):
+    from app.mongo_main import app
