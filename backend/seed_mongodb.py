@@ -123,7 +123,7 @@ if __name__ == "__main__":
 
 
 def bootstrap():
-    """Render boot. Import only the private password hashes, never plaintext passwords."""
+    """Initialize a fresh hosted database once, without rotating existing passwords."""
     import json
 
     from argon2 import extract_parameters
@@ -143,10 +143,23 @@ def bootstrap():
         raise RuntimeError(
             "Database already contains unmanaged accounts. Refusing demo initialization."
         )
-    hashes = json.loads(os.environ.get("DEMO_ACCOUNT_HASHES", "{}"))
+    cfg = get_settings()
+    manifest = os.environ.get("DEMO_ACCOUNT_HASHES")
+    roles = ROLES if manifest else {"Administrator": ROLES["Administrator"]}
+    if manifest:
+        hashes = json.loads(manifest)
+    else:
+        from app.config import _PUBLIC_ADMIN_PASSWORDS
+
+        password = cfg.ADMIN_PASSWORD
+        if len(password.strip()) < 12 or password.strip() in _PUBLIC_ADMIN_PASSWORDS:
+            raise RuntimeError(
+                "Fresh MongoDB requires a private ADMIN_PASSWORD of at least 12 characters."
+            )
+        hashes = {"ADM-2026-000001": hash_password(password)}
     expected = {
         f"{prefix}-2026-{i:06d}": role
-        for role, (prefix, count) in ROLES.items()
+        for role, (prefix, count) in roles.items()
         for i in range(1, count + 1)
     }
     if set(hashes) != set(expected) or not pqc_available():
@@ -155,7 +168,6 @@ def bootstrap():
         )
     for value in hashes.values():
         extract_parameters(value)
-    cfg = get_settings()
     if (
         len(cfg.ENCRYPTION_KEY.encode()) < 32
         or cfg.ENCRYPTION_KEY == "0123456789abcdef0123456789abcdef"
@@ -173,7 +185,11 @@ def bootstrap():
         kp, ks = generate_mlkem_keypair()
         dp, ds = generate_mldsa_keypair()
         index = int(uid.split("-")[-1])
-        email = uid.lower() + "@quantumcare-demo.invalid"
+        email = (
+            uid.lower() + "@quantumcare-demo.invalid"
+            if manifest
+            else cfg.ADMIN_EMAIL.strip().lower()
+        )
         row = dict(
             _id=str(uuid4()),
             user_id=uid,
@@ -200,7 +216,7 @@ def bootstrap():
         except DuplicateKeyError:
             if not db.users.find_one({"user_id": uid, "synthetic": True}):
                 raise
-    for prefix, count in ROLES.values():
+    for prefix, count in roles.values():
         db.user_id_sequences.update_one(
             {"_id": prefix + "-2026"}, {"$max": {"value": count}}, upsert=True
         )

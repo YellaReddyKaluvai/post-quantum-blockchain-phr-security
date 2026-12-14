@@ -35,7 +35,7 @@ for the first boot. The hosted initializer generates fresh keys using the host's
 encryption key. It resumes a partial hosted initialization and never resets an
 existing account. Remove the manifest after successful initialization.
 A local credential file only works on a database initialized with those hashes.
-The old ADMIN_PASSWORD variable does not reset MongoDB accounts.
+Without a manifest, a fresh database creates only ADM-2026-000001 using ADMIN_EMAIL and a private ADMIN_PASSWORD of at least 12 characters. This never resets existing accounts. Choose the 34-account manifest before first boot if the full demo is needed.
 
 ## Verification
 

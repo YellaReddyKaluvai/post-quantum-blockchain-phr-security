@@ -606,3 +606,34 @@ def test_care_live_review(setup, monkeypatch):
     assert isinstance(incident["explanation"], str)
     assert http.get(base + "risk-assessments?level=LOW").json()["total"] == 0
     assert http.get(base + "care-mw/demo").json()["synthetic"]
+
+
+def test_render_admin_bootstrap(setup, monkeypatch):
+    from types import SimpleNamespace
+    from seed_mongodb import bootstrap, pqc_available
+
+    if not pqc_available():
+        pytest.skip("requires real PQC")
+    store, http = setup
+    monkeypatch.setattr("app.mongo_store.mongo_database", lambda: store.db)
+    monkeypatch.delenv("DEMO_ACCOUNT_HASHES", raising=False)
+    cfg = SimpleNamespace(
+        ADMIN_PASSWORD="",
+        ADMIN_EMAIL="demo@example.invalid",
+        ENCRYPTION_KEY=uuid4().hex,
+    )
+    monkeypatch.setattr("app.config.get_settings", lambda: cfg)
+    with pytest.raises(RuntimeError, match="ADMIN_PASSWORD"):
+        bootstrap()
+    password = cfg.ADMIN_PASSWORD = uuid4().hex
+    bootstrap()
+    cfg.ADMIN_PASSWORD = uuid4().hex
+    bootstrap()
+    assert store.db.users.count_documents({}) == 1
+    assert store.db.users.find_one()["role"] == "Administrator"
+    assert (
+        http.post(
+            "/api/login", json={"user_id": "ADM-2026-000001", "password": password}
+        ).status_code
+        == 200
+    )
