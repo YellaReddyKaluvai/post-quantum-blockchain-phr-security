@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Brain, CheckCircle, Download, Loader2, LogOut, RotateCcw, ShieldCheck, Upload, XCircle } from "lucide-react";
 import {
-  FederatedClassifierStatus, FederatedModelRecord, FederationParticipation,
+  ClassifierSummary, FederatedClassifierStatus, FederatedModelRecord, FederationParticipation,
   activateFederatedModel, getFederatedClassifierStatus, getFederatedModels, getFederationParticipation,
   joinFederation, leaveFederation, pullFromFederationHub, submitToFederationHub, switchToLocalModels,
 } from "@/lib/session";
@@ -18,7 +18,8 @@ const pct = (v: number | null | undefined) => (v === null || v === undefined ? "
  */
 export default function FederatedLearningPanel({ onChanged }: { onChanged: () => void }) {
   const [participation, setParticipation] = useState<FederationParticipation | null>(null);
-  const [classifier, setClassifier] = useState<FederatedClassifierStatus | null>(null);
+  const [status, setClassifier] = useState<FederatedClassifierStatus | ClassifierSummary | null>(null);
+  const classifier = status && "labels" in status ? status : null;
   const [models, setModels] = useState<FederatedModelRecord[]>([]);
   const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
@@ -153,6 +154,12 @@ export default function FederatedLearningPanel({ onChanged }: { onChanged: () =>
       </div>
 
       {/* ── The trained threat classifier ── */}
+      {status && !classifier && "training_examples" in status && (
+        <div className="text-sm text-slate-700">
+          <p className="font-bold">Threat classifier</p>
+          <p>{status.training_examples} training examples · {status.trainable ? "Ready to train" : "More labeled incidents needed"}</p>
+        </div>
+      )}
       {classifier && (
         <div>
           <p className="text-sm font-bold text-slate-700 mb-1 flex items-center gap-1.5"><Brain className="w-4 h-4 text-violet-500" /> Threat classifier</p>

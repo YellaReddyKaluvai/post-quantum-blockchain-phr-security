@@ -1384,7 +1384,10 @@ export async function leaveFederation() {
 }
 
 export async function getFederatedModels(): Promise<FederatedModelRecord[]> {
-  return jsonOrThrow(await fetchWithAuth(`${backendBaseUrl}/api/admin/federated/models`), "Failed to load models");
+  const data = await jsonOrThrow(await fetchWithAuth(`${backendBaseUrl}/api/admin/federated/models`), "Failed to load models");
+  const models = Array.isArray(data) ? data : data?.models;
+  if (!Array.isArray(models)) throw new Error("Invalid model history");
+  return models;
 }
 
 export async function activateFederatedModel(id: string) {
@@ -1397,7 +1400,9 @@ export async function switchToLocalModels() {
     "Failed to switch to local models");
 }
 
-export async function getFederatedClassifierStatus(): Promise<FederatedClassifierStatus> {
+export type ClassifierSummary = { training_examples: number; trainable: boolean };
+
+export async function getFederatedClassifierStatus(): Promise<FederatedClassifierStatus | ClassifierSummary> {
   return jsonOrThrow(await fetchWithAuth(`${backendBaseUrl}/api/admin/federated/classifier`),
     "Failed to load the classifier status");
 }

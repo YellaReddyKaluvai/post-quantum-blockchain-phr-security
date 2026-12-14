@@ -158,7 +158,11 @@ export default function AiSecurityPage() {
       setFederated(fed);
       setError("");
       // The policy panel is informative; its absence must not hide the rest.
-      getSecurityPolicy().then(setPolicy).catch(() => setPolicy(null));
+      getSecurityPolicy().then(data => {
+        // MongoDB returns the policy directly. Older servers wrap it with metadata.
+        const risk = data?.risk_policy ?? data;
+        setPolicy(risk?.thresholds ? { ...data, risk_policy: risk } : null);
+      }).catch(() => setPolicy(null));
     } catch (e) {
       console.error(e);
       setError("Could not load the security layer. Check that the backend is running.");
@@ -675,10 +679,10 @@ export default function AiSecurityPage() {
           </div>
           <p className="text-xs text-slate-500 mt-3">
             Re-verification lasts {policy.risk_policy.step_up_minutes} min · roles need at least{" "}
-            {policy.risk_policy.min_peers} peers to be scored · break-glass limited to{" "}
-            {policy.emergency_max_per_day} per doctor per day · scheduled analysis every{" "}
-            {policy.scheduled_analysis_minutes || "—"} min · consent ledger: {policy.consent_ledger}.
-            Configured through environment variables; see backend/.env.example.
+            {policy.risk_policy.min_peers} peers to be scored.
+            {policy.emergency_max_per_day != null && <> Emergency limit per doctor per day: {policy.emergency_max_per_day}.</>}
+            {policy.scheduled_analysis_minutes > 0 && <> Scheduled analysis every {policy.scheduled_analysis_minutes} min.</>}
+            {policy.consent_ledger && <> Consent ledger: {policy.consent_ledger}.</>}
           </p>
         </section>
       )}
