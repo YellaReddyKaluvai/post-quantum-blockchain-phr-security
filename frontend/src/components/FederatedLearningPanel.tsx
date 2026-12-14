@@ -169,7 +169,7 @@ export default function FederatedLearningPanel({ onChanged }: { onChanged: () =>
           </p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
             <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-              <p className="text-slate-500">Investigated incidents</p>
+              <p className="text-slate-500">Training incidents</p>
               <p className="font-bold text-slate-800">{classifier.labels.threats} threats · {classifier.labels.benign} benign</p>
             </div>
             <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
@@ -212,7 +212,7 @@ export default function FederatedLearningPanel({ onChanged }: { onChanged: () =>
               <p className="text-xs text-slate-500 mt-1">
                 {classifier.validation.training_examples} training examples · {classifier.validation.examples} validation examples.
                 Detection: {classifier.validation.model ?? "no classifier"}. The latest candidate may have been refused by the adoption gate.
-                Synthetic lab data is for demonstration only.
+                A dash means a model or metric is unavailable.
               </p>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs mt-3">

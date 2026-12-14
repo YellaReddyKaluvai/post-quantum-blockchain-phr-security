@@ -56,12 +56,13 @@ def windows(db, hours=24):
     return result
 
 
-def labels(db):
+def labels(db, *, validation=False):
     return [
         (x["features"], int(x["verdict"] == "confirmed_threat"))
         for x in db.incidents.find(
             {
                 "status": "Closed",
+                "validation_only": True if validation else {"$ne": True},
                 "verdict": {"$in": ["confirmed_threat", "false_positive"]},
             }
         ).limit(5000)
@@ -85,13 +86,18 @@ def analyze(hours: int = Query(24, ge=1, le=720), s=admin, store=store_dep):
         baseline = ai.baseline_for_role(params, w.actor_role) if params else None
         score, level, explanation = ai.score(w, baseline or local[w.actor_role])
         source = "federated" if baseline else "local"
+        narrative = ai.narrate(level, explanation)
         if clf and fl.sane_classifier(clf):
             model = fl.Classifier.from_parameters(clf)
             prediction = 100 * fl.predict(model, w.features)
             if prediction > score:
                 score = prediction
                 level = risk_engine.level_for(score)
-                source = "federated classifier"
+                source = "FEDERATED_CLASSIFIER"
+                explanation = fl.explain(model, w.features)
+                narrative = (
+                    f"Federated threat classifier score {prediction:.2f} out of 100."
+                )
         counts[level] += 1
         row = dict(
             _id=str(uuid4()),
@@ -102,7 +108,7 @@ def analyze(hours: int = Query(24, ge=1, le=720), s=admin, store=store_dep):
             risk_level=level,
             features=w.features,
             explanation=explanation,
-            narrative=ai.narrate(level, explanation),
+            narrative=narrative,
             detection_source=source,
             created_at=utcnow(),
         )
@@ -129,6 +135,8 @@ def analyze(hours: int = Query(24, ge=1, le=720), s=admin, store=store_dep):
             )
     return dict(
         actors_analyzed=len(data),
+        analysed=len(data),
+        peer_groups=sorted(local),
         risk_breakdown=dict(counts),
         window_hours=hours,
         care_mw=care_scan(s, store),
@@ -212,8 +220,19 @@ def acknowledge(aid: str, s=admin, store=store_dep):
     return {"status": "acknowledged"}
 
 
+class ReviewRequest(IncidentUpdateRequest):
+    validation_only: bool = False
+
+
 @router.post("/incidents/{iid}")
-def resolve(iid: str, body: IncidentUpdateRequest, s=admin, store=store_dep):
+def resolve(iid: str, body: ReviewRequest, s=admin, store=store_dep):
+    if body.validation_only and (
+        body.status != "Closed"
+        or body.verdict not in ("confirmed_threat", "false_positive")
+    ):
+        raise HTTPException(
+            422, "Validation requires a closed incident with a definitive verdict"
+        )
     update = dict(**body.model_dump(), updated_at=utcnow())
     if body.status == "Closed":
         update.update(closed_at=utcnow(), resolved_by=s["public_user_id"])

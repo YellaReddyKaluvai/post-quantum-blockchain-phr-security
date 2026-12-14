@@ -266,7 +266,11 @@ def run(s=admin, store=store_dep):
         raise HTTPException(409, "Participants changed. Retry the round.")
     saved = save_model(db, model, LOCAL)
     return dict(
-        **model, nodes=summary, adopted=saved["adopted"], evaluation=saved["evaluation"]
+        **model,
+        round=model["round_number"],
+        nodes=summary,
+        adopted=saved["adopted"],
+        evaluation=saved["evaluation"],
     )
 
 
@@ -275,7 +279,10 @@ def status(s=admin, store=store_dep):
     r = state(store.db)
     m = r.get("latest", {})
     used = selected(store.db)
+    pending = len(active_updates(store.db, r))
     return dict(
+        require_fresh_updates=True,
+        ready_for_round=pending >= fed.minimum_peers(),
         rounds_completed=r["number"] - 1,
         latest_round=m.get("round_number"),
         open_round=r["number"],
@@ -283,7 +290,7 @@ def status(s=admin, store=store_dep):
         simulated_nodes=0,
         nodes=r.get("nodes", []),
         global_model=m.get("parameters"),
-        pending_peer_submissions=len(active_updates(store.db, r)),
+        pending_peer_submissions=pending,
         required_peer_submissions=fed.minimum_peers(),
         detection_baseline=f"Round {used['hub_round']}" if used else "local",
         aggregation="FedAvg, per role",
@@ -321,11 +328,62 @@ def deactivate(s=admin, store=store_dep):
 
 @router.get("/admin/federated/classifier")
 def classifier(s=admin, store=store_dep):
-    data = labels(store.db)
+    db = store.db
+    data = labels(db)
+    held = labels(db, validation=True)
+    positives = sum(y for _, y in data)
+    local = fl.train(data) if fl.trainable(data) else None
+    current = selected(db)
+    latest = db.models.find_one({}, sort=[("pulled_at", -1)]) or {}
+
+    def extract(row):
+        raw = (row.get("parameters") or {}).get("classifier")
+        return fl.Classifier.from_parameters(raw) if fl.sane_classifier(raw) else None
+
+    active = extract(current)
+    candidate = extract(latest)
+
+    def metrics(model):
+        return fl.evaluate(model, held) if model and held else None
+
+    label = (
+        f"Federated round {current['hub_round']}" if active else "Role anomaly scores"
+    )
     return dict(
         training_examples=len(data),
-        trainable=fl.trainable(data),
-        classifier=selected(store.db).get("parameters", {}).get("classifier"),
+        trainable=local is not None,
+        classifier=active.to_parameters() if active else None,
+        labels=dict(total=len(data), threats=positives, benign=len(data) - positives),
+        needs=dict(labels=fl.MIN_TRAINING_LABELS, per_class=fl.MIN_PER_CLASS),
+        local_fit=fl.evaluate(local, data) if local else None,
+        in_use=dict(
+            label=label,
+            rounds=active.rounds,
+            nodes=active.nodes,
+            samples=active.samples,
+        )
+        if active
+        else None,
+        privacy=dict(
+            clip=fl.DEFAULT_CLIP,
+            dp_epsilon=None,
+            note="Classifier release paused pending privacy accounting."
+            if fed.dp_epsilon() is not None
+            else "No differential privacy noise applied.",
+        ),
+        validation=dict(
+            available=bool(held),
+            examples=len(held),
+            training_examples=len(data),
+            local=metrics(local),
+            candidate=metrics(candidate),
+            candidate_round=latest.get("hub_round"),
+            in_use=metrics(active),
+            model=label,
+            note="Reserved incident labels stay local and are excluded from training."
+            if held
+            else "Reserve labeled incidents when closing them to compare models here.",
+        ),
     )
 
 
@@ -447,7 +505,7 @@ def train_submit(s=admin, store=store_dep):
     signature = ai.parameters_signature(
         cfg["node_name"], model["open_round"], count, params, cfg["secret"], ts
     )
-    return exchange(
+    receipt = exchange(
         cfg,
         "submit",
         dict(
@@ -460,6 +518,19 @@ def train_submit(s=admin, store=store_dep):
         ),
     )
 
+    trained = params.get("classifier")
+    return dict(
+        **receipt,
+        roles=sorted(params["roles"]),
+        classifier=dict(
+            trained=bool(trained),
+            labels=trained["samples"] if trained else 0,
+            note=""
+            if trained
+            else "More labeled incidents are needed for classifier training.",
+        ),
+    )
+
 
 @router.post("/admin/federated/hub/pull")
 def evaluate(s=admin, store=store_dep):
@@ -467,7 +538,11 @@ def evaluate(s=admin, store=store_dep):
     model = exchange(cfg, "global-model")
     if model.get("real_nodes", 0) < 2:
         raise HTTPException(409, "Insufficient participants")
-    return save_model(store.db, model, cfg["hub_url"])
+    saved = save_model(store.db, model, cfg["hub_url"])
+    outcome = (
+        "activated" if saved["adopted"] else "kept inactive after local evaluation"
+    )
+    return dict(**saved, note=f"Hub round {saved['hub_round']} was {outcome}.")
 
 
 @router.post("/admin/federated/peers/{pid}/rotate-secret")

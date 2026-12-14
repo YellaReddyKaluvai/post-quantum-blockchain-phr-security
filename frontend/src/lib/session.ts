@@ -1153,10 +1153,10 @@ export async function runFederatedRound() {
 export type IncidentVerdict = "confirmed_threat" | "false_positive" | "inconclusive";
 
 export async function updateSecurityIncident(incidentId: string, status: "Investigating" | "Closed",
-                                             resolution?: string, verdict?: IncidentVerdict) {
+                                             resolution?: string, verdict?: IncidentVerdict, validationOnly = false) {
   const response = await fetchWithAuth(`${backendBaseUrl}/api/admin/security/incidents/${encodeURIComponent(incidentId)}`, {
     method: "POST",
-    body: JSON.stringify({ status, resolution: resolution || null, verdict: verdict || null }),
+    body: JSON.stringify({ status, resolution: resolution || null, verdict: verdict || null, validation_only: validationOnly }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => null);

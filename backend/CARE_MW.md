@@ -30,3 +30,9 @@ Scores from 45 trigger review and scores from 70 are high risk. The MongoDB scan
 ## Evaluation limits
 
 The simulation uses synthetic peers and 50 calibration histories. On 50 separate fictional histories generated with the same scenario rules, CARE-MW flagged 18 of 20 suspicious histories and 0 of 30 benign ones. The daily anomaly baseline flagged 10 of 20. The small simulation cannot establish real hospital performance. Test on representative events before relying on the thresholds.
+
+## Review and evaluate an incident
+
+In Admin > AI Security, open an incident and choose Close with resolution. Record the investigation result. A confirmed threat or false positive becomes a local training example by default. Select **Reserve this incident for local evaluation only** before closing to exclude that label from training and model selection. Closed verdicts are final. Inconclusive reviews contribute to neither set.
+
+The classifier needs at least six training examples with at least two of each class. The dashboard compares a locally fitted model, the most recently evaluated global candidate and the active classifier on the same reserved examples. An absent metric can mean there is no eligible model or its denominator is zero. Scores on a small, manually selected sample do not estimate deployment performance. The partition separates incident labels only. Related events from the same staff member can still occur in both sets, and operational role baselines continue to use event logs.

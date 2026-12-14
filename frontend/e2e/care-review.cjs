@@ -25,11 +25,17 @@ async function test() {
       demo: { days: [{day: 1, score: 2, threshold: 45, baseline: 0, denied: 1, reasons: []},
         {day: 2, score: 50, threshold: 45, baseline: 0, denied: 2, alert: true, reasons: []}], metrics: {} }
     };
-    await page.route("**/api/**", route => route.fulfill({
+    let review;
+    await page.route("**/api/**", route => {
+      if (route.request().method() === "POST" && route.request().url().endsWith("/incidents/review")) {
+        review = route.request().postDataJSON();
+      }
+      return route.fulfill({
       json: fixtures[new URL(route.request().url()).pathname.split("/").pop()] || {},
       headers: { "Access-Control-Allow-Origin": url, "Access-Control-Allow-Credentials": "true",
         "Access-Control-Allow-Headers": "x-requested-with,content-type" }
-    }));
+    });
+    });
     for (const response of [policy, { risk_policy: policy }, {}]) {
       fixtures.policy = response;
       await page.goto(url + "/dashboard/admin/ai-security");
@@ -42,6 +48,19 @@ async function test() {
       await page.getByText(/0 staff accounts scanned/).waitFor();
       assert.deepEqual(errors, []);
     }
+    fixtures.incidents = { incidents: [{ id: "review", status: "Open", risk_level: "MEDIUM", event_type: "CUMULATIVE_ACCESS_RISK" }] };
+    fixtures.classifier = { labels: { threats: 3, benign: 3 }, trainable: true, local_fit: { accuracy: 1 },
+      privacy: { clip: 5 }, validation: { available: true, examples: 2, training_examples: 6, local: { accuracy: 0.5 } } };
+    await page.reload();
+    await page.getByText(/6 training examples/).waitFor();
+    await page.getByText("Close with resolution").click();
+    await page.locator("#resolution-review").fill("Reviewed fictional access");
+    await page.locator("#verdict-review").selectOption("confirmed_threat");
+    await page.getByLabel(/Reserve this incident/).check();
+    await page.getByText("Close incident", { exact: true }).click();
+    await page.getByText("Close with resolution").waitFor();
+    assert.equal(review.validation_only, true);
+    assert.deepEqual(errors, []);
     console.log("CARE review passed for direct, wrapped and missing policy fields");
   } finally { await browser.close(); }
 }

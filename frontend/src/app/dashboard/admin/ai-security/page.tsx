@@ -61,6 +61,7 @@ interface Incident {
   explanation?: string | null;
   response?: string | null;
   status: string;
+  validation_only?: boolean;
   resolution?: string | null;
   resolved_by?: string | null;
   actor_name?: string | null;
@@ -135,6 +136,7 @@ export default function AiSecurityPage() {
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [closing, setClosing] = useState<string | null>(null);
   const [resolution, setResolution] = useState("");
+  const [validationOnly, setValidationOnly] = useState(false);
   const [verdict, setVerdict] = useState<IncidentVerdict | "">("");
   const [incidentBusy, setIncidentBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -218,10 +220,11 @@ export default function AiSecurityPage() {
     setError("");
     try {
       await updateSecurityIncident(i.id, status, status === "Closed" ? resolution : undefined,
-                                   status === "Closed" && verdict ? verdict : undefined);
+                                   status === "Closed" && verdict ? verdict : undefined,
+                                   status === "Closed" && validationOnly);
       setClosing(null);
       setResolution("");
-      setVerdict("");
+      setVerdict(""); setValidationOnly(false);
       await load(filter);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not update that incident.");
@@ -496,7 +499,7 @@ export default function AiSecurityPage() {
                 </p>
                 {i.status === "Closed" ? (
                   <p className="text-xs text-slate-600 mt-2 p-2 rounded-lg bg-white border border-slate-100">
-                    <b>Resolution</b>{i.resolved_by ? ` (${i.resolved_by})` : ""}: {i.resolution}
+                    <b>Resolution</b>{i.resolved_by ? ` (${i.resolved_by})` : ""}: {i.resolution}{i.validation_only && <strong> · Reserved for evaluation</strong>}
                   </p>
                 ) : closing === i.id ? (
                   <div className="mt-3 space-y-2">
@@ -513,16 +516,22 @@ export default function AiSecurityPage() {
                       className="w-full p-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-200"
                     />
                     <label htmlFor={`verdict-${i.id}`} className="block text-xs font-bold text-slate-500">
-                      Verdict (trains the threat classifier)
+                      Investigator verdict
                     </label>
                     <select id={`verdict-${i.id}`} value={verdict}
-                            onChange={(e) => setVerdict(e.target.value as IncidentVerdict | "")}
+                            onChange={(e) => { setValidationOnly(false); setVerdict(e.target.value as IncidentVerdict | ""); }}
                             className="w-full p-2 rounded-lg border border-slate-200 text-sm bg-white">
                       <option value="">No verdict</option>
                       <option value="confirmed_threat">Confirmed threat</option>
                       <option value="false_positive">False positive</option>
                       <option value="inconclusive">Inconclusive</option>
                     </select>
+                    {(verdict === "confirmed_threat" || verdict === "false_positive") && (
+                      <label className="flex gap-2 items-start text-xs text-slate-700">
+                        <input type="checkbox" checked={validationOnly} onChange={e => setValidationOnly(e.target.checked)} />
+                        Reserve this incident for local evaluation only. Leave unchecked to use it for training. This choice is final once closed.
+                      </label>
+                    )}
                     <div className="flex gap-2">
                       <button
                         onClick={() => advanceIncident(i, "Closed")}
@@ -531,7 +540,7 @@ export default function AiSecurityPage() {
                       >
                         {incidentBusy === i.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Close incident
                       </button>
-                      <button onClick={() => { setClosing(null); setResolution(""); setVerdict(""); }}
+                      <button onClick={() => { setClosing(null); setResolution(""); setVerdict(""); setValidationOnly(false); }}
                               className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:bg-white">
                         Cancel
                       </button>
@@ -549,7 +558,7 @@ export default function AiSecurityPage() {
                       </button>
                     )}
                     <button
-                      onClick={() => { setClosing(i.id); setResolution(""); setVerdict(""); }}
+                      onClick={() => { setClosing(i.id); setResolution(""); setVerdict(""); setValidationOnly(false); }}
                       className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
                     >
                       Close with resolution
@@ -609,7 +618,7 @@ export default function AiSecurityPage() {
             {federated.require_fresh_updates && (
               <p role="status" className="text-sm text-violet-800 bg-violet-50 rounded-lg px-3 py-2 mb-3">
                 Round {federated.open_round}: {federated.pending_peer_submissions ?? 0}/{federated.required_peer_submissions} fresh participant updates.
-                {federated.ready_for_round ? " Ready to aggregate." : " Waiting for both laptops to train and submit."}
+                {federated.ready_for_round ? " Ready to aggregate." : " Waiting for fresh participant updates."}
               </p>
             )}
             {!!federated.pending_peer_submissions && (

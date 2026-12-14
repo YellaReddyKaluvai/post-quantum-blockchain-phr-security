@@ -637,3 +637,65 @@ def test_render_admin_bootstrap(setup, monkeypatch):
         ).status_code
         == 200
     )
+
+
+def test_review_training_and_validation_are_separate(setup, monkeypatch):
+    from app import mongo_detection as detection, mongo_federation as federation
+
+    store, http = setup
+    http.app.include_router(detection.router)
+    http.app.include_router(federation.router)
+    admin = make_user(store, "Administrator")
+    assert (
+        http.post(
+            "/api/login",
+            json=dict(user_id=admin["user_id"], password="test-only-password-123"),
+        ).status_code
+        == 200
+    )
+    http.headers["X-Requested-With"] = "QuantumCare"
+    for i in range(8):
+        store.db.incidents.insert_one(
+            dict(_id=str(i), status="Open", features={"access_denied": i})
+        )
+        path = f"/api/admin/security/incidents/{i}"
+        review = dict(
+            status="Closed",
+            resolution="Reviewed by investigator",
+            validation_only=i >= 6,
+            verdict="confirmed_threat" if i % 2 else "false_positive",
+        )
+        if i == 6:
+            assert (
+                http.post(path, json=dict(review, verdict="inconclusive")).status_code
+                == 422
+            )
+        assert http.post(path, json=review).status_code == 200
+        assert (
+            http.post(path, json=dict(review, validation_only=False)).status_code == 409
+        )
+    report = http.get("/api/admin/federated/classifier").json()
+    assert report["labels"] == {"total": 6, "threats": 3, "benign": 3}
+    assert report["validation"]["local"]["examples"] == 2
+    assert report["local_fit"]["examples"] == 6
+    assert {f["access_denied"] for f, y in detection.labels(store.db)} == set(range(6))
+    monkeypatch.setattr(
+        federation,
+        "config",
+        lambda db: dict(
+            node_name="hospital-a",
+            secret=uuid4().hex,
+            hub_url="https://example.invalid",
+        ),
+    )
+
+    def exchange(cfg, purpose, body=None):
+        if purpose == "round-state":
+            return dict(open_round=1)
+        assert purpose == "submit"
+        assert body["parameters"]["classifier"]["samples"] == 6
+        return dict(status="accepted", round_number=1)
+
+    monkeypatch.setattr(federation, "exchange", exchange)
+    receipt = http.post("/api/admin/federated/hub/submit").json()
+    assert receipt["classifier"]["trained"] and receipt["roles"]
