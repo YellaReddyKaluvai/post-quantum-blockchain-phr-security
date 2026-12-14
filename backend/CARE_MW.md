@@ -25,7 +25,7 @@ Scores from 45 trigger review and scores from 70 are high risk. The MongoDB scan
 
 - With an administrator session, GET `/api/admin/security/care-mw/demo` returns the fictional replay without writing patient data.
 - POST `/api/admin/security/care-mw/analyze` scans live events. The existing admin security analysis also invokes it. Each flagged snapshot produces an assessment, alert and incident. Rescanning unchanged evidence preserves acknowledgement.
-- To run periodically, set `CARE_MW_INTERVAL_MINUTES=15` on one API worker and restart. Each enabled worker scans at startup and waits 15 minutes after each scan. Zero disables scheduling by default.
+- To run periodically, set `CARE_MW_INTERVAL_MINUTES=15` on one API worker and restart. Each enabled worker scans at startup and waits 15 minutes after each scan. Zero disables automatic scans. With the variable unset, a running process checks for new events every five seconds and refreshes rolling windows about every 15 minutes.
 
 ## Evaluation limits
 

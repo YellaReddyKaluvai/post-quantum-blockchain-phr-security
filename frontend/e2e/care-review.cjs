@@ -18,6 +18,7 @@ async function test() {
       EMERGENCY_HIGH: "monitor", step_up_minutes: 10, min_peers: 3 };
     const fixtures = {
       policy,
+      live: { events: [{staff_id:"DOC-2026-000001", event_type:"ACCESS_DENIED", basis:"unassigned", created_at:"2026-01-01T12:00:00Z"}], patients:2, records:3, reports:0, imported:2, archived:1, interval_seconds:5 },
       status: { nodes: [], rounds_completed: 0, status: "NOT_YET_RUN" },
       classifier: { training_examples: 0, trainable: false, classifier: null },
       participation: { configured: false }, models: { models: [] },
@@ -40,6 +41,8 @@ async function test() {
       fixtures.policy = response;
       await page.goto(url + "/dashboard/admin/ai-security");
       await page.getByText(/0 training examples/).waitFor();
+      await page.getByText(/2 clinical entries imported/).waitFor();
+      await page.getByText(/Denied · unassigned/).waitFor();
       if (response.thresholds || response.risk_policy) await page.getByText("Risk decision policy").waitFor();
       await page.getByText("Open synthetic demo").click();
       await page.getByText("Jump to first alert").click();

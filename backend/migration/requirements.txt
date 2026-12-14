@@ -1,0 +1,4 @@
+psycopg[binary]==3.3.10
+pymongo==4.20.2
+pycryptodome==3.24.1
+dnspython>=2.6,<3

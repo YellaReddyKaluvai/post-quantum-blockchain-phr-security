@@ -34,15 +34,34 @@ from app.schemas import DashboardStats, RejectRequest, UserDetail
 from app.security import decrypt_data
 
 
+def scan_if_changed(db, previous):
+    # Capture cursors before scanning so a concurrent insert triggers another scan.
+    cursor = tuple(
+        (db[name].find_one({}, {"_id": 1}, sort=[("created_at", -1)]) or {}).get("_id")
+        for name in ("security_events", "auth_logs", "emergency")
+    )
+    if cursor != previous:
+        run_care_scan(db)
+    return cursor
+
+
 async def monitor_care(db, minutes):
+    cursor = None
+    ticks = 0
     while True:
         try:
-            await asyncio.to_thread(run_care_scan, db)
+            if minutes is None:
+                cursor = await asyncio.to_thread(
+                    scan_if_changed, db, None if ticks % 180 == 0 else cursor
+                )
+                ticks += 1
+            else:
+                await asyncio.to_thread(run_care_scan, db)
         except Exception as exc:
             logging.getLogger(__name__).error(
                 "CARE-MW scan failed (%s)", type(exc).__name__
             )
-        await asyncio.sleep(minutes * 60)
+        await asyncio.sleep(5 if minutes is None else minutes * 60)
 
 
 @asynccontextmanager
@@ -53,10 +72,14 @@ async def lifespan(app):
         raise RuntimeError(
             "Initialize the MongoDB administrator before serving requests"
         )
-    minutes = int(os.getenv("CARE_MW_INTERVAL_MINUTES", "0"))
-    if minutes < 0:
+    minutes = (
+        int(os.environ["CARE_MW_INTERVAL_MINUTES"])
+        if "CARE_MW_INTERVAL_MINUTES" in os.environ
+        else None
+    )
+    if minutes is not None and minutes < 0:
         raise ValueError("CARE_MW_INTERVAL_MINUTES must be nonnegative")
-    task = asyncio.create_task(monitor_care(db, minutes)) if minutes else None
+    task = asyncio.create_task(monitor_care(db, minutes)) if minutes != 0 else None
     try:
         yield
     finally:

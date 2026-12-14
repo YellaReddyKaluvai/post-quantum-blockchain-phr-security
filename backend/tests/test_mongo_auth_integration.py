@@ -606,6 +606,13 @@ def test_care_live_review(setup, monkeypatch):
     assert isinstance(incident["explanation"], str)
     assert http.get(base + "risk-assessments?level=LOW").json()["total"] == 0
     assert http.get(base + "care-mw/demo").json()["synthetic"]
+    from app.mongo_main import scan_if_changed
+    cursor = scan_if_changed(db, None)
+    assert scan_if_changed(db, cursor) == cursor
+    live = http.get(base + "care-mw/live").json()
+    assert live["flagged"] == 1 and len(live["events"]) == 5
+    assert all("patient_id" not in event for event in live["events"])
+    assert live["patients"] == 13
 
 
 def test_render_admin_bootstrap(setup, monkeypatch):

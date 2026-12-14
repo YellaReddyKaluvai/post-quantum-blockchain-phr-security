@@ -323,4 +323,52 @@ def run_care_scan(db):
             {"$setOnInsert": dict(item, incident_ref=key[:17], status="Open")},
             upsert=True,
         )
+    summary = dict(
+        scanned_at=now,
+        staff=len(rows),
+        flagged=sum(r["alert"] for r in rows),
+        latest_event=max((r["latest_event"] for r in rows), default=None),
+    )
+    db.settings.update_one({"_id": "care_latest"}, {"$set": summary}, upsert=True)
     return dict(algorithm="CARE-MW", new_alerts=created, actors=rows)
+
+
+@router.get("/care-mw/live")
+def live_review(s=admin, store=store_dep):
+    import os
+
+    db = store.db
+    summary = db.settings.find_one({"_id": "care_latest"}, {"_id": 0}) or {}
+    interval = os.getenv("CARE_MW_INTERVAL_MINUTES")
+    recent = list(
+        db.security_events.find(
+            {"event_type": {"$in": ["CHART_ACCESS", "ACCESS_DENIED"]}},
+            {"actor_id": 1, "created_at": 1, "basis": 1, "event_type": 1},
+        )
+        .sort("created_at", -1)
+        .limit(5)
+    )
+    staff = {
+        u["_id"]: u.get("user_id")
+        for u in db.users.find(
+            {"_id": {"$in": [e["actor_id"] for e in recent]}}, {"user_id": 1}
+        )
+    }
+    for e in recent:
+        e.pop("_id", None)
+        e["staff_id"] = staff.get(e.pop("actor_id"))
+    return dict(
+        **summary,
+        interval_seconds=5 if interval is None else int(interval) * 60,
+        events=recent,
+        records=db.records.count_documents({}) + db.observations.count_documents({}),
+        archived=db.legacy_archive.count_documents({}),
+        imported=db.records.count_documents(
+            {"migration_source": "quantumcare-postgres-v1"}
+        )
+        + db.observations.count_documents(
+            {"migration_source": "quantumcare-postgres-v1"}
+        ),
+        patients=db.users.count_documents({"role": "Patient"}),
+        reports=db.lab_orders.count_documents({"report": {"$type": "object"}}),
+    )

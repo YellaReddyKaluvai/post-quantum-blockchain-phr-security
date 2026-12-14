@@ -1445,10 +1445,10 @@ export async function getAppointmentSlots(doctorId: string, day: string): Promis
   return response.json();
 }
 
-export async function careRequest(action: "demo" | "analyze") {
+export async function careRequest(action: "demo" | "analyze" | "live") {
   const response = await fetchWithAuth(
     `${backendBaseUrl}/api/admin/security/care-mw/${action}`,
-    { method: action === "demo" ? "GET" : "POST", cache: "no-store" }
+    { method: action === "analyze" ? "POST" : "GET", cache: "no-store" }
   );
   if (!response.ok) throw new Error(response.status === 404
     ? "This server does not have CARE-MW installed."
