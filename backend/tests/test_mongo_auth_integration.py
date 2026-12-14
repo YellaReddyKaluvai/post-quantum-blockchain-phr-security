@@ -599,3 +599,10 @@ def test_care_live_review(setup, monkeypatch):
     assert http.post(url).json()["new_alerts"] == 0
     assert db.alerts.find_one({"_id": ref})["acknowledged_at"]
     assert db.incidents.count_documents({"audit_reference": ref}) == 1
+    base = "/api/admin/security/"
+    alert = http.get(base + "alerts").json()["alerts"][0]
+    assert alert["acknowledged"] and alert["source"] == "CARE-MW"
+    incident = http.get(base + "incidents").json()["incidents"][0]
+    assert isinstance(incident["explanation"], str)
+    assert http.get(base + "risk-assessments?level=LOW").json()["total"] == 0
+    assert http.get(base + "care-mw/demo").json()["synthetic"]

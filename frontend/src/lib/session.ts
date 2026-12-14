@@ -1439,3 +1439,14 @@ export async function getAppointmentSlots(doctorId: string, day: string): Promis
   if (!response.ok) throw new Error("Unable to load appointment slots");
   return response.json();
 }
+
+export async function careRequest(action: "demo" | "analyze") {
+  const response = await fetchWithAuth(
+    `${backendBaseUrl}/api/admin/security/care-mw/${action}`,
+    { method: action === "demo" ? "GET" : "POST", cache: "no-store" }
+  );
+  if (!response.ok) throw new Error(response.status === 404
+    ? "This server does not have CARE-MW installed."
+    : "CARE-MW request failed (" + response.status + "). Check your admin session.");
+  return response.json();
+}

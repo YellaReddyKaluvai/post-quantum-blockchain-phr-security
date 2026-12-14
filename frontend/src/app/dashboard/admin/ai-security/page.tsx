@@ -11,6 +11,7 @@ import {
   acknowledgeAlert, getSecurityIncidents, getFederatedStatus, runFederatedRound,
   updateSecurityIncident, getSecurityPolicy, IncidentVerdict,
 } from "@/lib/session";
+import CareReview from "@/components/CareReview";
 import FederatedLearningPanel from "@/components/FederatedLearningPanel";
 
 interface Attribution {
@@ -288,6 +289,7 @@ export default function AiSecurityPage() {
         </div>
       )}
 
+      <CareReview refresh={() => load(filter)} />
       {/* Summary. Counts only earn tiles here because triage starts with them. */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
@@ -401,7 +403,7 @@ export default function AiSecurityPage() {
                   </span>
                 </div>
 
-                {a.explanation && a.explanation.length > 0 ? (
+                {a.detection_source !== "CARE-MW" && a.explanation && a.explanation.length > 0 ? (
                   <div className="p-3">
                     <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wide mb-2">
                       Why this was flagged

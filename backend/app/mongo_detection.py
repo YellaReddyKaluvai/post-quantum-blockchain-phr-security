@@ -170,19 +170,28 @@ def listing(path, name):
     def read(
         page: int = Query(1, ge=1),
         per_page: int = Query(20, ge=1, le=100),
+        level: str | None = None,
         s=admin,
         store=store_dep,
     ):
         collection = store.db[name]
+        query = {"risk_level": level} if name == "assessments" and level else {}
         rows = (
-            collection.find()
+            collection.find(query)
             .sort("created_at", -1)
             .skip((page - 1) * per_page)
             .limit(per_page)
         )
+        items = [public(x) for x in rows]
+        for item in items:
+            if name == "alerts":
+                item["acknowledged"] = bool(item.get("acknowledged_at"))
+                item["source"] = item.get("detection_source")
+            elif name == "incidents" and isinstance(item.get("explanation"), list):
+                item["explanation"] = item.get("narrative") or item.get("summary")
         return {
-            name: [public(x) for x in rows],
-            "total": collection.count_documents({}),
+            name: items,
+            "total": collection.count_documents(query),
             "page": page,
             "per_page": per_page,
         }
