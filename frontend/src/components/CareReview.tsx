@@ -49,6 +49,7 @@ export default function CareReview({ refresh }: { refresh: () => Promise<void> }
         <p>Compare activity over 1 hour, 24 hours and 21 days. Repeated denials across unrelated patient charts raise the review score.</p>
       </div>
       <div className="flex flex-wrap gap-3">
+        <a className="rounded-lg border border-teal-700 text-teal-800 px-4 py-2" href="/care-mw.html" target="_blank" rel="noopener noreferrer">Standalone replay ↗</a>
         <button disabled={busy} className="rounded-lg bg-teal-700 text-white px-4 py-2 disabled:opacity-50" onClick={() => run("demo")}>Open synthetic demo</button>
         <button disabled={busy} className="rounded-lg border border-slate-300 px-4 py-2 disabled:opacity-50" onClick={() => run("analyze")}>Scan live events and save alerts</button>
       </div>
