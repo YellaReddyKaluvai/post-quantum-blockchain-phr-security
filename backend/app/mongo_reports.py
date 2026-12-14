@@ -239,6 +239,25 @@ def finalize(body: models.CreateStructuredLabReportRequest, s=lab, store=store_d
         upsert=True,
         return_document=True,
     )["value"]
+    report = build_sealed_report(
+        row, panel, values, p, u, now, seq, body.collected_at, body.remarks
+    )
+    number = report["report_no"]
+    if not db.lab_orders.update_one(
+        query, {"$set": dict(report=report, status="Completed")}
+    ).matched_count:
+        raise HTTPException(409, "Request already finalized")
+    from app.mongo_integrations import archive
+
+    report.update(archive(db, report, "lab", s["public_user_id"]))
+    notify(db, p["_id"], "Laboratory report available", number)
+    notify(db, row["doctor_id"], "Laboratory report available", number)
+    return dict(
+        **report_view(report), report_id=report["id"], notified=["Patient", "Doctor"]
+    )
+
+
+def build_sealed_report(row, panel, values, p, u, now, seq, collected_at, remarks):
     number = f"LR-{now.year}-{seq:06d}"
     accession = f"ACC-{now.year}-{seq:06d}"
     raw = build_report_pdf(
@@ -249,14 +268,14 @@ def finalize(body: models.CreateStructuredLabReportRequest, s=lab, store=store_d
         technician=identity(u),
         report_no=number,
         accession=accession,
-        collected_at=body.collected_at or row["requested_date"],
+        collected_at=collected_at or row["requested_date"],
         reported_at=now,
-        remarks=body.remarks,
+        remarks=remarks,
         interpretation=interpretation_for(panel["code"], values, p["gender"]),
         signature_algorithm=crypto.ML_DSA_ALG,
         kem_algorithm=crypto.ML_KEM_ALG,
     )
-    report = dict(
+    return dict(
         id=str(uuid4()),
         report_no=number,
         accession=accession,
@@ -274,18 +293,6 @@ def finalize(body: models.CreateStructuredLabReportRequest, s=lab, store=store_d
         status="Completed",
         signature_algorithm=crypto.ML_DSA_ALG,
         kem_algorithm=crypto.ML_KEM_ALG,
-    )
-    if not db.lab_orders.update_one(
-        query, {"$set": dict(report=report, status="Completed")}
-    ).matched_count:
-        raise HTTPException(409, "Request already finalized")
-    from app.mongo_integrations import archive
-
-    report.update(archive(db, report, "lab", s["public_user_id"]))
-    notify(db, p["_id"], "Laboratory report available", number)
-    notify(db, row["doctor_id"], "Laboratory report available", number)
-    return dict(
-        **report_view(report), report_id=report["id"], notified=["Patient", "Doctor"]
     )
 
 

@@ -607,6 +607,7 @@ def test_care_live_review(setup, monkeypatch):
     assert http.get(base + "risk-assessments?level=LOW").json()["total"] == 0
     assert http.get(base + "care-mw/demo").json()["synthetic"]
     from app.mongo_main import scan_if_changed
+
     cursor = scan_if_changed(db, None)
     assert scan_if_changed(db, cursor) == cursor
     live = http.get(base + "care-mw/live").json()
@@ -706,3 +707,71 @@ def test_review_training_and_validation_are_separate(setup, monkeypatch):
     monkeypatch.setattr(federation, "exchange", exchange)
     receipt = http.post("/api/admin/federated/hub/submit").json()
     assert receipt["classifier"]["trained"] and receipt["roles"]
+
+
+def test_hospital_cohort_and_provisioning(setup):
+    from app import (
+        hospital_seed as h,
+        mongo_accounts,
+        mongo_care,
+        mongo_clinical,
+        mongo_reports,
+    )
+    from app.mongo_detection import run_care_scan
+
+    if not h.crypto.pqc_available():
+        pytest.skip("real liboqs required")
+    store, http = setup
+    db = store.db
+    for module in (mongo_accounts, mongo_care, mongo_clinical, mongo_reports):
+        http.app.include_router(module.router)
+    admin = make_user(store, "Administrator")
+    assert h.seed(db) == h.seed(db) == h.EXPECTED
+    assert db.users.count_documents({}) == 382
+    assert (
+        db.users.find_one({"_id": admin["_id"]})["password_hash"]
+        == admin["password_hash"]
+    )
+    assert db.lab_orders.count_documents({"report": {"$exists": True}}) == 500
+    assert db.lab_orders.count_documents({"status": "Pending"}) == 10
+    assert db.permissions.count_documents({"status": "Authorized"}) == 400
+    assert run_care_scan(db)["new_alerts"] > 0
+    http.headers["X-Requested-With"] = "QuantumCare"
+
+    def login(u, pw):
+        r = http.post("/api/login", json={"user_id": u["user_id"], "password": pw})
+        assert r.status_code == 200, r.text
+
+    pw = "test-only-password-123"
+    login(admin, pw)
+    base = "/api/auth/fictional/"
+    accounts = {}
+    for role in h.SIZES:
+        uid = h.key(role, 1 if role != "Administrator" else 0)
+        u = db.users.find_one({"_id": uid})
+        password = uuid4().hex
+        body = dict(password=pw, new_password=password)
+        url = base + uid + "/initial-password"
+        r = http.post(url, json=body)
+        if role == "Administrator":
+            assert r.status_code == 409
+            continue
+        assert r.status_code == 200, r.text
+        assert http.post(url, json=body).status_code == 409
+        accounts[role] = (u, password)
+    patient = accounts["Patient"][0]["_id"]
+    login(*accounts["Patient"])
+    assert http.get("/api/patient/lab-reports").json()
+    login(*accounts["Doctor"])
+    chart = http.get("/api/doctor/patients/" + patient)
+    assert chart.status_code == 200, chart.text
+    assert chart.json()["diagnoses"]
+    login(*accounts["Nurse"])
+    response = http.get("/api/nurse/patients/" + patient)
+    assert response.status_code == 200, response.text
+    assert response.json()["vitals_history"]
+    login(*accounts["Lab Technician"])
+    assert (
+        http.post(base + admin["_id"] + "/initial-password", json=body).status_code
+        == 403
+    )

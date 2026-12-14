@@ -168,6 +168,11 @@ def stats(session=Depends(admin), store=Depends(get_store)):
 def summary(u):
     return dict(
         id=u["_id"],
+        initial_password_pending=bool(
+            u.get("initial_password_pending") and u["role"] != "Administrator"
+        ),
+        has_mlkem_keys=bool(u.get("mlkem_public_key")),
+        has_mldsa_keys=bool(u.get("mldsa_public_key")),
         **{
             k: u.get(k)
             for k in (
@@ -191,8 +196,6 @@ def detail(u):
         specialization=u.get("specialization"),
         approved_at=u.get("approved_at"),
         rejection_reason=u.get("rejection_reason"),
-        has_mlkem_keys=bool(u.get("mlkem_public_key")),
-        has_mldsa_keys=bool(u.get("mldsa_public_key")),
     )
 
 

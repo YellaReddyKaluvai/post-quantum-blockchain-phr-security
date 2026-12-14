@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Users, Search, Loader2, Eye, ShieldAlert, ShieldCheck, ChevronLeft, ChevronRight, CheckCircle2, Clock, XCircle, Slash } from "lucide-react";
-import { getAllUsers, disableUser, enableUser, getUserEmails, resendEmail } from "@/lib/session";
+import { accountRequest, getAllUsers, disableUser, enableUser, getUserEmails, resendEmail } from "@/lib/session";
 
 function StatusBadge({ status }: { status: string }) {
   const s = status.toLowerCase();
@@ -30,6 +30,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 interface User {
+  initial_password_pending?: boolean;
   id: string;
   user_id?: string;
   full_name: string;
@@ -127,19 +128,12 @@ export default function UsersPage() {
     }
   }, [roleFilter, statusFilter, searchQuery, page, perPage]);
 
-  // Debounced search trigger
   useEffect(() => {
-    const t = setTimeout(() => {
-      setPage(1); // Reset to page 1 on filter change
-      fetchUsers();
-    }, 300);
+    const t = setTimeout(fetchUsers, 300);
     return () => clearTimeout(t);
-  }, [searchQuery, roleFilter, statusFilter, perPage, fetchUsers]);
+  }, [fetchUsers]);
 
-  // Handle pagination changes (does not reset page)
-  useEffect(() => {
-    fetchUsers();
-  }, [page, fetchUsers]);
+
 
   const handleDisable = async () => {
     if (!confirmDisable) return;
@@ -201,7 +195,7 @@ export default function UsersPage() {
         transition={{ delay: 0.1 }}
         className="flex flex-wrap gap-3 mb-6"
       >
-        <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 transition-all">
+        <select value={roleFilter} onChange={(e) => { setPage(1); setRoleFilter(e.target.value); }} className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 transition-all">
           <option value="">All Roles</option>
           <option value="Patient">Patient</option>
           <option value="Doctor">Doctor</option>
@@ -210,7 +204,7 @@ export default function UsersPage() {
           <option value="Administrator">Administrator</option>
         </select>
         
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 transition-all">
+        <select value={statusFilter} onChange={(e) => { setPage(1); setStatusFilter(e.target.value); }} className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 transition-all">
           <option value="">All Statuses</option>
           <option value="Pending">Pending</option>
           <option value="Approved">Approved / Active</option>
@@ -224,7 +218,7 @@ export default function UsersPage() {
             type="text"
             placeholder="Search by ID, Name, or Email..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => { setPage(1); setSearchQuery(e.target.value); }}
             className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 transition-all placeholder:text-slate-400"
           />
         </div>
@@ -415,7 +409,7 @@ export default function UsersPage() {
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden"
+              className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-6 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
@@ -452,6 +446,13 @@ export default function UsersPage() {
                   </div>
                 </div>
                 
+                {detailUser.initial_password_pending && detailUser.status === "Approved" && detailUser.role !== "Administrator" && (
+                  <FictionalSetup key={detailUser.id} user={detailUser} onDone={() => {
+                    setDetailUser(null);
+                    setToast({message: "Initial password set", type: "success"});
+                    void fetchUsers();
+                  }} />
+                )}
                 <div className="pt-4 border-t border-slate-100">
                   <div className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-3">System & Security Info</div>
                   <div className="grid grid-cols-2 gap-4">
@@ -520,5 +521,48 @@ export default function UsersPage() {
         )}
       </AnimatePresence>
     </>
+  );
+}
+
+function FictionalSetup({ user, onDone }: { user: User; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const field = "block w-full rounded-lg border border-slate-300 bg-white p-2";
+  return (
+    <form className="space-y-3 rounded-xl bg-cyan-50 p-4 text-sm text-slate-800"
+      onSubmit={async event => {
+        event.preventDefault();
+        if (busy) return;
+        const data = new FormData(event.currentTarget);
+        setBusy(true);
+        setError("");
+        try {
+          await accountRequest("fictional/" + encodeURIComponent(user.id) + "/initial-password", {
+            password: data.get("password"),
+            otp: data.get("otp") || undefined,
+            new_password: data.get("new_password"),
+          });
+          onDone();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Setup failed");
+        } finally {
+          setBusy(false);
+        }
+      }}>
+      <h3 className="font-bold">Fictional account setup</h3>
+      <label className="block">Your administrator password
+        <input className={field} required type="password" name="password" autoComplete="current-password" />
+      </label>
+      <label className="block">Administrator code (if enabled)
+        <input className={field} name="otp" autoComplete="one-time-code" />
+      </label>
+      <label className="block">New password for {user.user_id} (12+ characters)
+        <input className={field} required minLength={12} type="password" name="new_password" autoComplete="new-password" />
+      </label>
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      <button disabled={busy} className="rounded-lg bg-cyan-800 p-2 font-bold text-white disabled:opacity-60">
+        {busy ? "Saving…" : "Set initial password"}
+      </button>
+    </form>
   );
 }

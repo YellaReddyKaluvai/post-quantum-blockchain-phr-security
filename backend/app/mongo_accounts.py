@@ -316,3 +316,38 @@ def revoke(body: RevokeRequest, s=session, store=storage):
         raise HTTPException(409, "Choose an unrevoked historical version")
     store.record_auth("PQC_KEYS_REVOKED", u)
     return dict(version=body.version, message="Historical keys revoked")
+
+
+@router.post("/fictional/{uid}/initial-password")
+def provision_fictional(uid: str, body: auth.PasswordChange, s=session, store=storage):
+    """Allow a verified administrator to initialize an unused synthetic account once."""
+    from app.hospital_seed import BATCH
+
+    if s["role"] != "Administrator":
+        raise HTTPException(403, "Administrator access required")
+    owner(store, s, body)
+    if body.new_password == body.password or len(body.new_password.strip()) < 12:
+        raise HTTPException(422, "Use a different password with at least 12 characters")
+    query = dict(
+        _id=uid,
+        seed_batch=BATCH,
+        synthetic=True,
+        initial_password_pending=True,
+        role={"$in": ["Doctor", "Patient", "Lab Technician", "Nurse"]},
+        status="Approved",
+    )
+    result = store.db.users.update_one(
+        query,
+        {
+            "$set": {
+                "password_hash": hash_password(body.new_password),
+                "initial_password_pending": False,
+                "initialized_at": utcnow(),
+                "initialized_by": s["user_id"],
+            },
+            "$inc": {"auth_version": 1},
+        },
+    )
+    if not result.matched_count:
+        raise HTTPException(409, "Account is not awaiting initial setup")
+    return {"initialized": True}

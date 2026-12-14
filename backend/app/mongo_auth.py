@@ -134,7 +134,11 @@ def login(
     )
     enforce_throttle(store, "login", body.user_id)
     user = store.by_public_id(body.user_id)
-    if not user or not verify_password(body.password, user["password_hash"]):
+    if (
+        not user
+        or user.get("initial_password_pending")
+        or not verify_password(body.password, user["password_hash"])
+    ):
         store.record_auth("LOGIN_FAILED", user)
         raise HTTPException(401, "Invalid User ID or Password.")
     if user["status"] != "Approved":

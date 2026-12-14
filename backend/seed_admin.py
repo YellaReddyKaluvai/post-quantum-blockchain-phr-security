@@ -64,5 +64,9 @@ if __name__ == "__main__":
     if os.getenv("MONGODB_URI"):
         from seed_mongodb import bootstrap
         bootstrap()
+        if os.getenv("QC_FICTIONAL_COHORT") == "hospital-v1":
+            from app.hospital_seed import seed
+            from app.mongo_store import mongo_database
+            print("QC cohort verified", seed(mongo_database()), flush=True)
     else:
         seed_admin()

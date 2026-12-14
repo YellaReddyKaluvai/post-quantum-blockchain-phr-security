@@ -343,7 +343,13 @@ def live_review(s=admin, store=store_dep):
     recent = list(
         db.security_events.find(
             {"event_type": {"$in": ["CHART_ACCESS", "ACCESS_DENIED"]}},
-            {"actor_id": 1, "created_at": 1, "basis": 1, "event_type": 1},
+            {
+                "actor_id": 1,
+                "created_at": 1,
+                "basis": 1,
+                "event_type": 1,
+                "synthetic": 1,
+            },
         )
         .sort("created_at", -1)
         .limit(5)

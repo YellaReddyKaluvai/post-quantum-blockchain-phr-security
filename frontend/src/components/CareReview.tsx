@@ -17,7 +17,7 @@ export default function CareReview({ refresh }: { refresh: () => Promise<void> }
   const [live, setLive] = useState<{
     scanned_at?: string; staff: number; flagged: number; interval_seconds: number;
     patients: number; records: number; reports: number; archived: number; imported: number;
-    events: { created_at: string; staff_id: string; event_type: string; basis: string }[];
+    events: { synthetic?: boolean; created_at: string; staff_id: string; event_type: string; basis: string }[];
   }>();
   const [offline, setOffline] = useState(false);
   const reload = useRef(refresh);
@@ -89,7 +89,7 @@ export default function CareReview({ refresh }: { refresh: () => Promise<void> }
         <h4 className="font-semibold">Latest chart requests</h4>
         {!live.events.length && <p>No recorded chart requests yet.</p>}
         {live.events.map((event,i) => <p key={event.created_at+i} className="border-t border-teal-100 pt-1">
-          {new Date(event.created_at).toLocaleString()} · {event.staff_id || "Staff"} · {event.event_type === "CHART_ACCESS" ? "Allowed" : "Denied"} · {event.basis || "Unknown relationship"}
+          {new Date(event.created_at).toLocaleString()} · {event.synthetic && "Simulated · "}{event.staff_id || "Staff"} · {event.event_type === "CHART_ACCESS" ? "Allowed" : "Denied"} · {event.basis || "Unknown relationship"}
         </p>)}
       </div>}
       <div className="flex flex-wrap gap-3">
