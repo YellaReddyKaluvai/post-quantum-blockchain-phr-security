@@ -266,66 +266,63 @@ def cancel(aid: str, s=patient, store=store_dep):
     return change(aid, "cancel", s, store)
 
 
-def entitled(db, did, pid):
+def access_basis(db, did, pid):
     if db.emergency.find_one(
-        {
-            "requester_id": did,
-            "patient_id": pid,
-            "expires_at": {"$gt": utcnow()},
-            "status": "Granted",
-        }
+        dict(
+            requester_id=did,
+            patient_id=pid,
+            expires_at={"$gt": utcnow()},
+            status="Granted",
+        )
     ):
-        return True
-    grant = db.permissions.find_one({"doctor_id": did, "patient_id": pid})
+        return "emergency"
+    grant = db.permissions.find_one(dict(doctor_id=did, patient_id=pid))
     if grant:
         from app import consent_ledger
 
-        return (
-            grant["status"] == "Authorized"
-            and consent_ledger.verify(
+        if grant["status"] != "Authorized":
+            return "revoked"
+        if (
+            consent_ledger.verify(
                 None, patient_id=pid, doctor_id=did, db_authorized=True
             )
-            != consent_ledger.MISMATCH
-        )
-    return bool(
-        db.appointments.find_one(
-            {
-                "doctor_id": did,
-                "patient_id": pid,
-                "status": {"$in": ["Confirmed", "Completed"]},
-            }
-        )
-    )
+            == consent_ledger.MISMATCH
+        ):
+            return "mismatch"
+        return "consent"
+    if db.appointments.find_one(
+        dict(doctor_id=did, patient_id=pid, status={"$in": ["Confirmed", "Completed"]})
+    ):
+        return "assigned"
+    return "unassigned"
+
+
+def entitled(db, did, pid):
+    return access_basis(db, did, pid) in ("assigned", "consent", "emergency")
 
 
 def authorize(db, s, pid):
-    allowed = entitled(db, s["user_id"], pid)
-    db.security_events.insert_one(
-        dict(
-            actor_id=s["user_id"],
-            patient_id=pid,
-            created_at=utcnow(),
-            event_type="CHART_ACCESS" if allowed else "ACCESS_DENIED",
-        )
-    )
-    if not allowed:
-        raise HTTPException(403, "Patient authorization required")
     from app.mongo_detection import gate
 
-    gate(
-        db,
-        s,
-        emergency=bool(
-            db.emergency.find_one(
-                {
-                    "requester_id": s["user_id"],
-                    "patient_id": pid,
-                    "expires_at": {"$gt": utcnow()},
-                }
+    basis = access_basis(db, s["user_id"], pid)
+    result = "ACCESS_DENIED"
+    try:
+        if basis not in ("assigned", "consent", "emergency"):
+            raise HTTPException(403, "Patient authorization required")
+        gate(db, s, emergency=basis == "emergency")
+        user = find(db, "Patient", pid)
+        result = "CHART_ACCESS"
+        return user
+    finally:
+        db.security_events.insert_one(
+            dict(
+                actor_id=s["user_id"],
+                patient_id=pid,
+                created_at=utcnow(),
+                event_type=result,
+                basis=basis,
             )
-        ),
-    )
-    return find(db, "Patient", pid)
+        )
 
 
 def request_view(x):

@@ -47,6 +47,8 @@ def mongo_database():
 
 
 def ensure_indexes(db):
+    for name in ("security_events", "auth_logs", "emergency"):
+        db[name].create_index("created_at")
     # Pending registrations have no public identifier yet. A partial unique
     # index permits multiple pending accounts, unlike a plain unique index.
     db.users.create_index(

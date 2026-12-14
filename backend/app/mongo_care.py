@@ -135,6 +135,15 @@ def patients(q: str = "", s=Depends(role("Nurse")), store=Depends(get_store)):
 
 def access(db, s, pid):
     a = db.care_team.find_one(active(nurse_id=s["user_id"], patient_id=pid))
+    db.security_events.insert_one(
+        dict(
+            actor_id=s["user_id"],
+            patient_id=pid,
+            created_at=utcnow(),
+            event_type="CHART_ACCESS" if a else "ACCESS_DENIED",
+            basis="assigned" if a else "unassigned",
+        )
+    )
     if not a:
         raise HTTPException(403, "Active care-team assignment required")
     return profile(find(db, "Patient", pid), a)

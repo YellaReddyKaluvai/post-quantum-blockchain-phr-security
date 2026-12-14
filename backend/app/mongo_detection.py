@@ -128,7 +128,10 @@ def analyze(hours: int = Query(24, ge=1, le=720), s=admin, store=store_dep):
                 )
             )
     return dict(
-        actors_analyzed=len(data), risk_breakdown=dict(counts), window_hours=hours
+        actors_analyzed=len(data),
+        risk_breakdown=dict(counts),
+        window_hours=hours,
+        care_mw=care_scan(s, store),
     )
 
 
@@ -234,3 +237,62 @@ def gate(db, s, emergency=False):
         {"jti": s["jti"], "user_id": s["user_id"], "verified_until": {"$gt": utcnow()}}
     ):
         raise HTTPException(428, "Please verify your password to continue")
+
+
+@router.get("/care-mw/demo")
+def care_demo(s=admin):
+    from app.care_demo import report
+
+    return report()
+
+
+@router.post("/care-mw/analyze")
+def care_scan(s=admin, store=store_dep):
+    return run_care_scan(store.db)
+
+
+def run_care_scan(db):
+    """Store one review item per actor and evidence snapshot, even across workers."""
+    import hashlib
+    import json
+    from app.care_mw import scan
+
+    now = utcnow()
+    rows = list(scan(db, now))
+    created = 0
+    for row in rows:
+        if not row["alert"]:
+            continue
+        snapshot = json.dumps(row, sort_keys=True, default=str)
+        key = "care-" + hashlib.sha256(snapshot.encode()).hexdigest()
+        row["audit_reference"] = key
+        item = dict(
+            actor_id=row["actor_id"],
+            actor_public_id=row["actor_public_id"],
+            actor_role=row["actor_role"],
+            created_at=now,
+            risk_score=row["score"],
+            risk_level=row["level"],
+            detection_source="CARE-MW",
+            features=row["windows"]["24"]["features"],
+            care_windows=row["windows"],
+            explanation=[dict(label=x) for x in row["reasons"]],
+            narrative="; ".join(row["reasons"]),
+            audit_reference=key,
+            event_type="CUMULATIVE_ACCESS_RISK",
+            affected_resource="Chart access",
+            severity=row["level"],
+            title="CARE-MW access review",
+            summary="; ".join(row["reasons"]),
+            response="REVIEW",
+            acknowledged_at=None,
+        )
+        db.assessments.update_one({"_id": key}, {"$setOnInsert": item}, upsert=True)
+        result = db.alerts.update_one({"_id": key}, {"$setOnInsert": item}, upsert=True)
+        created += int(result.upserted_id is not None)
+        db.incidents.update_one(
+            {"_id": key},
+            {"$setOnInsert": dict(item, incident_ref=key[:17], status="Open")},
+            upsert=True,
+        )
+    return dict(algorithm="CARE-MW", new_alerts=created, actors=rows)

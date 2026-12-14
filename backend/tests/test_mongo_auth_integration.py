@@ -552,3 +552,50 @@ def test_historical_keys_preserve_then_revoke_document(setup):
         == 200
     )
     assert http.get(url).status_code == 409
+
+
+def test_care_live_review(setup, monkeypatch):
+    from app import mongo_clinical as clinical, mongo_detection as detection
+
+    store, http = setup
+    http.app.include_router(clinical.router)
+    http.app.include_router(detection.router)
+    db = store.db
+    doc = make_user(store, "Doctor")
+    admin = make_user(store, "Administrator")
+    patients = [make_user(store) for _ in range(13)]
+    db.appointments.insert_one(
+        dict(patient_id=patients[0]["_id"], doctor_id=doc["_id"], status="Confirmed")
+    )
+
+    def login(u):
+        assert (
+            http.post(
+                "/api/login",
+                json=dict(user_id=u["user_id"], password="test-only-password-123"),
+            ).status_code
+            == 200
+        )
+        http.headers["X-Requested-With"] = "QuantumCare"
+
+    login(doc)
+    url = "/api/admin/security/care-mw/analyze"
+    assert http.post(url).status_code == 403
+    assert http.get("/api/doctor/patients/" + patients[0]["_id"]).status_code == 200
+    now = utcnow()
+    for i, p in enumerate(patients[1:]):
+        monkeypatch.setattr(clinical, "utcnow", lambda: now - timedelta(days=12 - i))
+        response = http.get("/api/doctor/patients/" + p["_id"])
+        assert response.status_code == 403 and "profile" not in response.text
+    assert db.security_events.count_documents({"basis": "unassigned"}) == 12
+    login(admin)
+    result = http.post(url).json()
+    assert result["new_alerts"] == 1
+    ref = result["actors"][0]["audit_reference"]
+    assert (
+        http.post("/api/admin/security/alerts/" + ref + "/acknowledge").status_code
+        == 200
+    )
+    assert http.post(url).json()["new_alerts"] == 0
+    assert db.alerts.find_one({"_id": ref})["acknowledged_at"]
+    assert db.incidents.count_documents({"audit_reference": ref}) == 1

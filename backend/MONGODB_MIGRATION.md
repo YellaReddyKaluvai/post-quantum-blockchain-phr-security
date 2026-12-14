@@ -57,4 +57,4 @@ transaction. The MongoDB federation endpoints require fresh signed updates.
 Classifier training requires labeled incidents. Configuring differential privacy
 currently prevents classifier release until a privacy accountant is connected.
 Security analysis and federation rounds are invoked through the admin API.
-No background scheduler is started by the MongoDB entry point.
+For optional recurring CARE-MW analysis see [CARE_MW.md](CARE_MW.md).

@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuantumCare | CARE-MW demonstration</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f7;color:#123249;font:16px/1.5 system-ui,sans-serif}main{max-width:1060px;margin:auto;padding:30px 22px}header,section{background:white;padding:24px 30px;border:1px solid #dae5e9;margin-bottom:14px;border-radius:16px}header{background:#10334a;color:white}h1,h2,p{margin:6px 0 12px}h1{font-size:clamp(22px,4vw,34px);line-height:1.2}h2{font-size:21px}small{color:#496373}header small{color:#9fe9de;font-weight:700;letter-spacing:2px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}.grid div{padding:14px;background:#f1f7f8;border-radius:10px}strong{display:block;font-size:28px}button{border:none;padding:11px 15px;border-radius:8px;color:white;background:#006c68;font:inherit;cursor:pointer;margin:3px}input{width:100%;accent-color:#007971}svg{width:100%;display:block}table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}td,th{padding:10px;border-bottom:1px solid #dbe6e8}td:first-child,th:first-child{text-align:left}tr.active{background:#ddf6f1;font-weight:700}#notice{padding:14px;border-left:4px solid #007971;background:#eaf9f5}#notice.alert{border-color:#ba5800;background:#fff2df}#why{min-height:48px}.scroll{overflow:auto}@media print{button,input{display:none}section{break-inside:avoid}}
+</style>
+<main><header><small>QUANTUMCARE &nbsp; / &nbsp; SYNTHETIC REPLAY</small><h1>Can a hospital spot gradual record snooping?</h1>CARE-MW evaluates consent and access patterns over one hour, 24 hours and 21 days.</header>
+<section><h2>One doctor, 21 simulated days</h2><p>A fictional doctor opens an assigned chart each day and tries to open an unrelated chart every other day. The access policy refuses every unrelated request. CARE-MW looks for the pattern behind those refusals.</p>
+<div class="grid"><div>Simulated day<strong id="day"></strong></div><div>Denied so far<strong id="count"></strong></div><div>24-hour risk<strong id="base"></strong></div><div>CARE-MW risk<strong id="risk"></strong></div></div>
+<svg viewBox="0 0 900 204" role="img" aria-label="CARE-MW in teal, daily detector in blue, alert threshold in orange">
+<path d="M45 12V173H865" fill="none" stroke="#bacbd1"/><path d="M45 101H865" stroke="#bd5900" stroke-dasharray="6 5"/>
+<g fill="#445d71" font-size="14"><text x="9" y="19">100</text><text x="15" y="106">45</text><text x="23" y="177">0</text><text x="45" y="197">Day 1</text><text x="428" y="197">Day 11</text><text x="814" y="197">Day 21</text></g>
+<polyline id="daily" fill="none" stroke="#4769ba" stroke-width="4"/><polyline id="curve" fill="none" stroke="#00857b" stroke-width="4"/><circle id="point" r="6" fill="#00857b"/></svg>
+<small>Teal shows CARE-MW. Blue shows the 24-hour score. The orange line marks the CARE-MW review threshold.</small>
+<input id="slider" aria-label="Simulated day" type="range" min="1" max="21" value="1">
+<button id="play">Play replay</button><button id="jump">Jump to first alert</button><button id="reset">Start over</button>
+<p id="notice" aria-live="polite"></p><p id="why"></p>
+<details><summary>How the score works</summary><p>The detector compares seven activity signals with fictional doctor baselines. These signals cover chart volume, patient count, off-hours activity, login failures, emergency declarations, peak hourly activity and denials.</p><p>The highest window score gains 2 points per distinct unrelated or revoked patient, capped at 35, and 2 per additional denial day, capped at 40. The total cannot exceed 100. A score of 45 opens a review. It does not establish intent.</p></details></section>
+<section><h2>How the detectors compared</h2><p>We selected the weights on 50 synthetic histories and evaluated them on 50 separate histories generated with different random seeds. The evaluation includes 20 simulated attacks and 30 benign histories, including busy shifts and repeated clerical errors.</p>
+<div class="scroll"><table><thead><tr><th>Method</th><th>Detected</th><th>False alarms</th><th>Recall</th><th>Precision</th><th>F1</th><th>Delay*</th></tr></thead><tbody id="results"></tbody></table></div>
+<p><small>*Mean simulated days from the first suspicious attempt to an alert among detected cases only. The daily rules detect bursts and miss gradual cases. A shorter delay alone does not imply better detection.</small></p>
+<p>These results describe a small controlled simulation. The two datasets share a generator, and the replay uses the local anomaly scorer without a trained federated classifier. Real hospital performance and research novelty remain unverified.</p></section></main>
+<script>
+const data=__RESULTS__,el=id=>document.getElementById(id),days=data.days;
+let timer;
+function show(n){
+ const r=days[n-1];el('slider').value=n;
+ el('day').textContent=n+' / 21';el('count').textContent=r.denied;el('base').textContent=r.baseline.toFixed(2);el('risk').textContent=r.score.toFixed(2);
+ const pts=k=>days.slice(0,n).map((v,i)=>[45+41*i,173-1.6*v[k]].join(',')).join(' ');
+ el('curve').setAttribute('points',pts('score'));el('daily').setAttribute('points',pts('baseline'));
+ el('point').setAttribute('cx',45+41*(n-1));el('point').setAttribute('cy',173-1.6*r.score);
+ el('notice').className=r.alert?'alert':'';
+ el('notice').textContent=(r.alert?'Administrator review triggered. ':'Below the review threshold. ')+(n%2?'Today’s unrelated request was denied.':'Today the doctor opened only the assigned chart.');
+ el('why').textContent='Strongest window '+(r.score-r.context_points-r.repetition_points).toFixed(2)+' + relationship points '+r.context_points+' + repeated denial points '+r.repetition_points+' = '+r.score.toFixed(2)+'. '+r.reasons.join(' · ');
+}
+function stop(){clearInterval(timer);timer=null;el('play').textContent='Play replay'}
+el('slider').oninput=e=>{stop();show(+e.target.value)};
+el('jump').onclick=()=>{stop();show(days.find(d=>d.alert).day)};
+el('reset').onclick=()=>{stop();show(1)};
+el('play').onclick=()=>{if(timer)return stop();if(+el('slider').value===21)show(1);el('play').textContent='Pause';timer=setInterval(()=>{let n=+el('slider').value+1;show(n);if(n===21)stop()},650)};
+for(const [name,m] of Object.entries(data.metrics)){
+ const tr=el('results').insertRow();if(name==='CARE-MW')tr.className='active';
+ for(const value of [name,m.tp+'/20',m.fp+'/30',Math.round(m.recall*100)+'%',Math.round(m.precision*100)+'%',m.f1,m.mean_days_to_alert+' d'])tr.insertCell().textContent=value
+}
+show(1)
+</script></html>

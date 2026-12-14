@@ -1,5 +1,8 @@
 """MongoDB API entry point. Run with uvicorn app.mongo_main:app."""
 
+import asyncio
+import logging
+import os
 import re
 from contextlib import asynccontextmanager
 from math import ceil
@@ -20,7 +23,7 @@ from app.mongo_accounts import router as accounts_router
 from app.mongo_auth import current_session, get_store, router
 from app.mongo_care import router as care_router
 from app.mongo_clinical import router as clinical_router
-from app.mongo_detection import router as detection_router
+from app.mongo_detection import router as detection_router, run_care_scan
 from app.mongo_federation import router as federation_router
 from app.mongo_integrations import account_message
 from app.mongo_integrations import router as services_router
@@ -31,6 +34,17 @@ from app.schemas import DashboardStats, RejectRequest, UserDetail
 from app.security import decrypt_data
 
 
+async def monitor_care(db, minutes):
+    while True:
+        try:
+            await asyncio.to_thread(run_care_scan, db)
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "CARE-MW scan failed (%s)", type(exc).__name__
+            )
+        await asyncio.sleep(minutes * 60)
+
+
 @asynccontextmanager
 async def lifespan(app):
     db = mongo_database()
@@ -39,7 +53,16 @@ async def lifespan(app):
         raise RuntimeError(
             "Initialize the MongoDB administrator before serving requests"
         )
-    yield
+    minutes = int(os.getenv("CARE_MW_INTERVAL_MINUTES", "0"))
+    if minutes < 0:
+        raise ValueError("CARE_MW_INTERVAL_MINUTES must be nonnegative")
+    task = asyncio.create_task(monitor_care(db, minutes)) if minutes else None
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 app = FastAPI(title="QuantumCare MongoDB", lifespan=lifespan)
